@@ -23,6 +23,14 @@
   #splash small { font-weight: 400; opacity: .75; }
   #splash button { display: none; margin-top: 6px; border: 0; border-radius: 12px; padding: 12px 22px; font: 700 15px system-ui, sans-serif; background: #fff; color: #0A1A3F; }
   #splash.hide { opacity: 0; pointer-events: none; }
+  #nb { position: fixed; left: 12px; right: 12px; bottom: 16px; z-index: 4; display: none; background: #fff; color: #0A1A3F; border-radius: 18px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.35); padding: 14px; font: 15px/1.4 system-ui, Segoe UI, Roboto, sans-serif; }
+  #nb .r { display: flex; gap: 12px; align-items: center; }
+  #nb .i { flex: 0 0 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg,#FDBA2C,#FF6A3D); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  #nb b { display: block; font-size: 16px; }
+  #nb .bb { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+  #nb button { border: 0; border-radius: 12px; padding: 11px 18px; font: 700 15px system-ui, sans-serif; }
+  #nbYes { background: #1d4ed8; color: #fff; } #nbNo { background: #eef1f5; color: #333; }
   #net { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: none; background: #b91c1c; color: #fff; border-radius: 12px;
     padding: 12px 14px; font: 600 14px system-ui, sans-serif; text-align: center; }
   @keyframes pop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
@@ -36,6 +44,10 @@
   <button id="retry" type="button">Try again</button>
 </div>
 <iframe id="hub" title="Asian Maintenance Hub" allow="camera; microphone; geolocation; clipboard-read; clipboard-write; autoplay; fullscreen; web-share"></iframe>
+<div id="nb" role="dialog" aria-live="polite">
+  <div class="r"><div class="i">&#128276;</div><div><b id="nbT">Turn on notifications?</b><span id="nbS">Get breakdown, PM and Toolkit alerts on this phone.</span></div></div>
+  <div class="bb"><button id="nbNo" type="button">Later</button><button id="nbYes" type="button">Turn on</button></div>
+</div>
 <div id="net">No internet connection. The Hub opens again when the phone is back online.</div>
 <script>
   var HUB_URL = "https://script.google.com/macros/s/AKfycbx--2uqc4sOjma1RPLSyXKcLNmHuy4H-WeuNDj3hosl7bCrgJ2Yb9v7z6RTURTKX15U/exec";
@@ -59,7 +71,71 @@
   } else {
     openHub();
   }
-  if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
+  var SWREG = null;
+  if ('serviceWorker' in navigator) { SWREG = navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).catch(function () { return null; }); }
+
+  /* ---------- Phone notifications (Firebase Cloud Messaging) ----------
+     The Hub page says hello with the Firebase settings; this page asks the phone for permission
+     and sends the phone's notification code back to the Hub, which saves it for the signed-in person. */
+  var FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  var hub = null, hubOrigin = '', cfg = null, lang = 'en', fbReady = null;
+  var nb = document.getElementById('nb');
+  function canPush() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function permState() { return canPush() ? Notification.permission : 'unsupported'; }
+  function tell(m) { try { if (hub) hub.postMessage(m, hubOrigin); } catch (e) {} }
+  function load(src) { return new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }); }
+  function firebaseReady() {
+    if (!fbReady) fbReady = load(FB + 'firebase-app-compat.js').then(function () { return load(FB + 'firebase-messaging-compat.js'); }).then(function () {
+      if (!firebase.apps.length) firebase.initializeApp({ apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId });
+      return firebase.messaging();
+    });
+    return fbReady;
+  }
+  function sendToken() {
+    if (!cfg || !canPush() || Notification.permission !== 'granted') return;
+    Promise.all([firebaseReady(), SWREG]).then(function (a) {
+      if (!a[1]) throw new Error('no service worker');
+      return a[0].getToken({ vapidKey: cfg.vapidKey, serviceWorkerRegistration: a[1] });
+    }).then(function (tok) {
+      if (tok) tell({ amh: 'token', token: tok, device: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'phone' });
+    }).catch(function () {});
+  }
+  function snoozed() { try { return Date.now() < Number(localStorage.getItem('amh_nb_later') || 0); } catch (e) { return false; } }
+  function showAsk(force) {
+    if (!cfg || !canPush() || Notification.permission !== 'default') return;
+    if (!force && snoozed()) return;
+    var bn = lang === 'bn';
+    document.getElementById('nbT').textContent = bn ? 'নোটিফিকেশন চালু করবেন?' : 'Turn on notifications?';
+    document.getElementById('nbS').textContent = bn ? 'এই ফোনে ব্রেকডাউন, PM ও টুলকিটের অ্যালার্ট পাবেন।' : 'Get breakdown, PM and Toolkit alerts on this phone.';
+    document.getElementById('nbNo').textContent = bn ? 'পরে' : 'Later';
+    document.getElementById('nbYes').textContent = bn ? 'চালু করুন' : 'Turn on';
+    nb.style.display = 'block';
+  }
+  document.getElementById('nbNo').addEventListener('click', function () {
+    nb.style.display = 'none';
+    try { localStorage.setItem('amh_nb_later', String(Date.now() + 3 * 86400000)); } catch (e) {}
+  });
+  document.getElementById('nbYes').addEventListener('click', function () {
+    nb.style.display = 'none';
+    Notification.requestPermission().then(function (p) { tell({ amh: 'perm', state: p }); if (p === 'granted') sendToken(); });
+  });
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || typeof d !== 'object' || !d.amh) return;
+    if (String(e.origin).slice(-22) !== '.googleusercontent.com') return;
+    hub = e.source; hubOrigin = e.origin;
+    if (d.amh === 'hello') {
+      cfg = d.push || null; lang = d.lang || 'en';
+      if (!cfg) return;
+      if (permState() === 'granted') sendToken(); else showAsk(false);
+    } else if (d.amh === 'ask') {
+      if (permState() === 'granted') sendToken(); else if (permState() === 'denied') tell({ amh: 'perm', state: 'denied' }); else showAsk(true);
+    } else if (d.amh === 'state') {
+      tell({ amh: 'perm', state: permState() });
+    } else if (d.amh === 'bye') {
+      nb.style.display = 'none';
+    }
+  });
 </script>
 </body>
 </html>
