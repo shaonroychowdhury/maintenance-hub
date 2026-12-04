@@ -1,6 +1,6 @@
 {
   "name": "Asian Maintenance Hub",
-  "short_name": "Maint. Hub",
+  "short_name": "FixLine",
   "description": "Asian Group Maintenance Hub: machines, breakdowns, PM, repairs and spare parts.",
   "id": "./",
   "start_url": "./",
