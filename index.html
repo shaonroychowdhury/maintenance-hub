@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   html, body { margin: 0; height: 100%; background: #0A1A3F; overflow: hidden; }
-  #hub { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #f3f6fc; }
+  #hub { position: fixed; top: env(safe-area-inset-top, 0px); left: env(safe-area-inset-left, 0px); width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); border: 0; background: #f3f6fc; }
   #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
     background: radial-gradient(circle at 50% 40%, #1d4ed8 0%, #0A1A3F 70%); color: #fff; font: 600 16px system-ui, Segoe UI, Roboto, sans-serif;
     transition: opacity .4s; z-index: 2; text-align: center; padding: 24px; }
